@@ -2,7 +2,8 @@
 
 import { useRef, useState } from "react"
 import html2canvas from "html2canvas"
-import { Download, Phone, Globe, MapPin } from "lucide-react"
+import { Download, Loader2, Phone, Globe, MapPin } from "lucide-react"
+import { optimisePng } from "@/lib/optimise-png"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -15,9 +16,11 @@ export default function EPHSignature() {
   const [jobTitle, setJobTitle] = useState("IT Technician")
   const [phone1, setPhone1] = useState("+268 2417 9700")
   const [phone2, setPhone2] = useState("+268 7602 9885")
+  const [isExporting, setIsExporting] = useState(false)
 
   const downloadSignature = async () => {
-    if (!signatureRef.current) return
+    if (!signatureRef.current || isExporting) return
+    setIsExporting(true)
 
     try {
       // Wait for images to load
@@ -54,15 +57,29 @@ export default function EPHSignature() {
         },
       })
 
+      const original = await new Promise<Blob>((resolve, reject) =>
+        canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Canvas export failed"))), "image/png"),
+      )
+
+      // Losslessly shrink the PNG (~2.6 MB -> <1 MB). Falls back to the original on any failure.
+      const forceError = new URLSearchParams(window.location.search).has("forceOptimiseError")
+      const { blob, optimised, ms } = await optimisePng(original, { forceError })
+      if (optimised) console.info(`PNG optimised: ${original.size} -> ${blob.size} bytes in ${Math.round(ms ?? 0)} ms`)
+
       // Create download link
+      const url = URL.createObjectURL(blob)
       const link = document.createElement("a")
       link.download = "eph-signature-8k.png"
-      link.href = canvas.toDataURL("image/png", 1.0)
+      link.href = url
       link.click()
+      setTimeout(() => URL.revokeObjectURL(url), 10_000)
     } catch (error) {
       console.error("Error generating signature:", error)
       alert("Error generating signature. Please try again.")
+    } finally {
+      setIsExporting(false)
     }
+  }
   }
 
   return (
@@ -118,9 +135,13 @@ export default function EPHSignature() {
               </div>
             </div>
             <div className="flex justify-center pt-4">
-              <Button onClick={downloadSignature}>
-                <Download className="w-4 h-4 mr-2" />
-                Download 8K PNG
+              <Button onClick={downloadSignature} disabled={isExporting} aria-busy={isExporting}>
+                {isExporting ? (
+                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                ) : (
+                  <Download className="w-4 h-4 mr-2" />
+                )}
+                {isExporting ? "Preparing…" : "Download 8K PNG"}
               </Button>
             </div>
           </CardContent>
